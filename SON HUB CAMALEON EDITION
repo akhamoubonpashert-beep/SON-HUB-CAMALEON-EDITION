@@ -1,0 +1,235 @@
+--[[
+    ==================================================
+                       SON HUB                        
+             [ EYEDROPPER! CAMALEON EDITION ]            
+             Developed by Son (Official)       
+    ==================================================
+--]]
+
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/xHeptc/Kavo-UI-Library/main/source.lua"))()
+local Window = Library.CreateLib("SON HUB - ซุปเปอร์กามิเลียน", "BloodTheme")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Global Variables สำหรับควบคุมสถานะ
+_G.CustomSpeed = 16
+_G.CustomJump = 50
+_G.Noclip = false
+_G.ESPEnabled = false
+_G.AutoFarm = false
+_G.TrollWalk = false
+
+-- 1. ระบบลากเมนูหลักอัตโนมัติ
+task.spawn(function()
+    repeat task.wait() until Window.MainFrame
+    local gui = Window.MainFrame
+    local dragging, dragStart, startPos
+    gui.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; dragStart = input.Position; startPos = gui.Position
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            gui.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+end)
+
+-- ==========================================
+-- [ระบบปุ่มเปิด-ปิด UI ลอยหน้าจอ]
+-- ==========================================
+local ToggleGui = Instance.new("ScreenGui", game.CoreGui)
+local Btn = Instance.new("ImageButton", ToggleGui)
+Btn.Size = UDim2.new(0, 50, 0, 50)
+Btn.Position = UDim2.new(0.5, -25, 0, 10)
+Btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+Btn.Image = "rbxassetid://13501306353"
+Instance.new("UICorner", Btn)
+
+local btnDragging, btnDragStart, btnStartPos
+Btn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        btnDragging = true; btnDragStart = input.Position; btnStartPos = Btn.Position
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then btnDragging = false end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if btnDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - btnDragStart
+        Btn.Position = UDim2.new(btnStartPos.X.Scale, btnStartPos.X.Offset + delta.X, btnStartPos.Y.Scale, btnStartPos.Y.Offset + delta.Y)
+    end
+end)
+Btn.MouseButton1Click:Connect(function() 
+    Library:ToggleUI() 
+end)
+
+-- ฟังก์ชันคัดแยกทีม (ผู้แสวงหา/คนหา มักจะถือไอเทมปืนสีติดตัว หรือเช็คชื่อทีม)
+local function getPlayerTeamType(targetPlayer)
+    if targetPlayer.Character then
+        -- ตรวจสอบจากอุปกรณ์ทำสีหรือปืนยิงสีของผู้หา
+        if targetPlayer.Character:FindFirstChild("PaintGun") or targetPlayer.Character:FindFirstChild("Gun") or targetPlayer.Backpack:FindFirstChild("PaintGun") then
+            return "Seeker" -- ผู้แสวงหา (คนหา)
+        end
+    end
+    return "Player" -- ผู้เล่นทั่วไป (คนซ่อน)
+end
+
+-- ==========================================
+-- [แท็บที่ 1: มองทะลุ (ESP)]
+-- ==========================================
+local TabESP = Window:NewTab("มองทะลุ")
+local SecESP = TabESP:NewSection("ระบบมองทะลุแบ่งฝ่าย")
+
+local function createESP(playerObj, color)
+    if playerObj.Character and playerObj.Character:FindFirstChild("HumanoidRootPart") then
+        local root = playerObj.Character.HumanoidRootPart
+        if not root:FindFirstChild("SonHub_CamaleonESP") then
+            local box = Instance.new("BoxHandleAdornment")
+            box.Name = "SonHub_CamaleonESP"
+            box.Size = Vector3.new(4, 6, 4)
+            box.AlwaysOnTop = true
+            box.ZIndex = 5
+            box.Color3 = color
+            box.Adornee = root
+            box.Parent = root
+        else
+            root.SonHub_CamaleonESP.Color3 = color
+        end
+    end
+end
+
+SecESP:NewToggle("เปิดระบบมองทะลุ (ESP)", "คนซ่อน = สีเขียว | คนหา = สีแดง", function(state)
+    _G.ESPEnabled = state
+    if state then
+        task.spawn(function()
+            while _G.ESPEnabled do
+                task.wait(1)
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and p.Character then
+                        local teamType = getPlayerTeamType(p)
+                        local color = Color3.fromRGB(0, 255, 0) -- สีเขียว = ผู้เล่นทั่วไป (คนซ่อน)
+                        if teamType == "Seeker" then
+                            color = Color3.fromRGB(255, 0, 0) -- สีแดง = ผู้แสวงหา (คนหา)
+                        end
+                        createESP(p, color)
+                    end
+                end
+            end
+        end)
+    else
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                local root = p.Character.HumanoidRootPart
+                if root:FindFirstChild("SonHub_CamaleonESP") then
+                    root.SonHub_CamaleonESP:Destroy()
+                end
+            end
+        end
+    end
+end)
+
+-- ==========================================
+-- [แท็บที่ 2: PLAYER]
+-- ==========================================
+local TabPlayer = Window:NewTab("PLAYER")
+local SecPlayer = TabPlayer:NewSection("ปรับแต่งพลังกายตัวละคร")
+
+SecPlayer:NewSlider("วิ่งไว (Speed)", "ปรับความเร็วการวิ่งของตัวละคร", 100, 16, function(s)
+    _G.CustomSpeed = s
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+        LocalPlayer.Character.Humanoid.WalkSpeed = s
+    end
+end)
+
+SecPlayer:NewSlider("โดดสูง (Jump)", "ปรับความสูงในการกระโดด", 200, 50, function(s)
+    _G.CustomJump = s
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+        local humanoid = LocalPlayer.Character.Humanoid
+        humanoid.UseJumpPower = true
+        humanoid.JumpPower = s
+    end
+end)
+
+SecPlayer:NewToggle("บินทะลุกำแพง (Noclip)", "ทำให้ตัวละครเดินหรือบินทะลุสิ่งกีดขวางได้", function(state)
+    _G.Noclip = state
+    RunService.Stepped:Connect(function()
+        if _G.Noclip and LocalPlayer.Character then
+            for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+end)
+
+-- ควบคุมค่าพลังพื้นฐานแบบ Real-time
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+            local hum = LocalPlayer.Character.Humanoid
+            if not _G.AutoFarm and hum.WalkSpeed ~= _G.CustomSpeed then
+                hum.WalkSpeed = _G.CustomSpeed
+            end
+            if hum.JumpPower ~= _G.CustomJump then
+                hum.UseJumpPower = true
+                hum.JumpPower = _G.CustomJump
+            end
+        end
+    end
+end)
+
+-- ==========================================
+-- [แท็บที่ 3: ว่างไว้ตามโครงสร้าง]
+-- ==========================================
+local TabThree = Window:NewTab("หมวดหมู่เพิ่มเติม")
+local SecThree = TabThree:NewSection("ฟังก์ชันเสริมในอนาคต")
+
+-- ==========================================
+-- [แท็บที่ 4: ฟาร์มเงิน 💸💸]
+-- ==========================================
+local TabFarm = Window:NewTab("ฟาร์มเงิน💸💸")
+local SecFarm = TabFarm:NewSection("ระบบฟาร์มและปั่นกระสาท")
+
+-- ฟังก์ชันออกนอกแมพ (วาร์ปไปจุดปลอดภัยด้านบนแมพเพื่อหลบคนหา)
+SecFarm:NewButton("ออกนอกแมพ (จุดเซฟ)", "วาร์ปขึ้นไปอยู่บนฟ้าเหนือแมพเพื่อไม่ให้ใครหาเจอ", function()
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        local root = LocalPlayer.Character.HumanoidRootPart
+        root.CFrame = root.CFrame + Vector3.new(0, 80, 0) -- ยกตัวขึ้นฟ้า 80 บล็อก
+        
+        -- สร้างแผ่นรองเหยียบชั่วคราวกันตก
+        local platform = Instance.new("Part", workspace)
+        platform.Size = Vector3.new(10, 1, 10)
+        platform.CFrame = root.CFrame - Vector3.new(0, 3, 0)
+        platform.Anchored = true
+        platform.Material = Enum.Material.Glass
+    end
+end)
+
+-- ฟังก์ชันเดินกวนตีน (สุ่มโยกตัวและสลับทิศทางตำแหน่งซิกแซกไปมาเพื่อกวนประสาทคนหา)
+SecFarm:NewToggle("เดินกวนตีน (กวนประสาทคนหา)", "สลับทิศทางหลอกล่อแบบซิกแซกจับตัวยาก", function(state)
+    _G.TrollWalk = state
+    task.spawn(function()
+        while _G.TrollWalk do
+            task.wait(0.15)
+            if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                local root = LocalPlayer.Character.HumanoidRootPart
+                -- สุ่มขยับแกน CFrame ไปข้างซ้ายหรือขวาแบบเฉียบพลันให้คนหายิงสีใส่ไม่โดน
+                local randomX = math.random(-5, 5)
+                local randomZ = math.random(-5, 5)
+                root.CFrame = root.CFrame * CFrame.new(randomX, 0, randomZ)
+            end
+        end
+    end)
+end)
